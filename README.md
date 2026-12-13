@@ -5,7 +5,7 @@ scratch in pure Python (standard library only — zero dependencies). Ships with
 a browser extension for Chrome/Edge/Firefox, HLS video downloading, and a
 clipboard monitor that suggests downloads when you copy a file link.
 
-![version](https://img.shields.io/badge/version-0.6-orange) ![python](https://img.shields.io/badge/python-3.10%2B-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+![version](https://img.shields.io/badge/version-0.7-orange) ![python](https://img.shields.io/badge/python-3.10%2B-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
 ## Features
 
@@ -55,14 +55,22 @@ clipboard monitor that suggests downloads when you copy a file link.
   downloadable URLs are extracted. Turn it off in the UI or with
   `--no-clipboard`.
 
-## Quick start (Windows .exe — no Python)
+## Quick start (Windows installer — no Python)
 
-1. Download `YDM-v0.6-windows.zip` from the repo's **Releases** (built by
-   GitHub Actions on a real Windows runner, smoke-tested before publishing).
-2. Unzip and double-click `YDM.exe` — the server starts and the web UI opens
-   in your browser. Downloads land in a `downloads` folder next to the exe.
-3. Install the extension from the zip's `extension` folder (step 4 below).
-   The exe is unsigned, so SmartScreen may warn once: "More info" → "Run anyway".
+1. Run `YDM-Setup.exe` — per-user install (no admin), Desktop + Start Menu
+   shortcuts, clean uninstaller. Downloads go to `Downloads\YDM`.
+2. At the end, YDM starts and your browser opens the **setup page**: pick
+   Chrome, Edge, Brave, Opera or Firefox, and YDM opens that browser's
+   extensions page plus the extension folder — three guided clicks
+   (Developer mode → Load unpacked → select folder) and the page confirms
+   "Extension connected ✓" by itself.
+   Browsers do not allow silent extension installs, so these clicks are the
+   official route for a local extension; a Chrome Web Store listing is planned.
+3. The exe is unsigned, so SmartScreen may warn once: "More info" → "Run anyway".
+
+A portable `YDM.exe` (no install) is also provided. The repo's GitHub
+Actions workflow builds the same app with PyInstaller on a Windows runner
+and publishes it as a Release.
 
 ## Quick start (Python)
 

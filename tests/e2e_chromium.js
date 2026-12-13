@@ -140,7 +140,7 @@ async function waitItem(pred, timeoutMs) {
   const clipFile = path.join(tmp, 'clip.txt');
   fs.writeFileSync(clipFile, '');
   const ydm = spawn('python3', ['ydm.py', 'serve', '--port', '8797', '--dir', dlDir],
-    { cwd: YDM_DIR, env: { ...process.env, YDM_CLIPBOARD_FILE: clipFile } });
+    { cwd: YDM_DIR, env: { ...process.env, YDM_CLIPBOARD_FILE: clipFile, YDM_SETUP_NO_LAUNCH: '1' } });
   const userData = path.join(tmp, 'profile');
   let context;
   try {
@@ -241,6 +241,21 @@ async function waitItem(pred, timeoutMs) {
     await page.click('#sugg button:text("Download")');
     await waitItem(i => i.filename === 'plain2.zip', 30000);
     console.log('PASS web UI accept -> download done');
+
+    // --- v0.7: first-run setup page ---
+    await page.goto('http://127.0.0.1:8797/setup');
+    await page.waitForSelector('#bc-chrome', { timeout: 15000 });
+    await page.click('#bc-edge');
+    await page.waitForSelector('#steps >> text=Load unpacked', { timeout: 15000 });
+    console.log('PASS setup page: browser cards + guided steps');
+    let connected = false;
+    for (let i = 0; i < 25; i++) {
+      const t = await page.locator('#status').textContent();
+      if (t.includes('Extension connected')) { connected = true; break; }
+      await new Promise(r => setTimeout(r, 600));
+    }
+    if (!connected) throw new Error('setup status never showed Extension connected');
+    console.log('PASS setup page detects the installed extension');
     console.log('ALL E2E TESTS PASSED');
   } finally {
     if (context) await context.close().catch(() => {});

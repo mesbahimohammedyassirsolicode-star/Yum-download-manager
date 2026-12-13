@@ -259,10 +259,16 @@ function pollServer() {
     });
     chrome.action.setBadgeText({ text: active ? String(active) : '' }).catch(function () {});
     chrome.action.setBadgeBackgroundColor({ color: '#f0883e' }).catch(function () {});
+    sayHello();
     pollSuggestions();
   }).catch(function () {
     chrome.action.setBadgeText({ text: '!' }).catch(function () {});
   });
+}
+
+function sayHello() {
+  // Lets the first-run setup page know the extension is installed.
+  serverFetch('/api/setup/extension-hello', { id: chrome.runtime.id }).catch(function () {});
 }
 
 function pollSuggestions() {
@@ -296,6 +302,7 @@ pollServer();
 
 // ---------- popup / options messages ----------
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
+  sayHello();
   var done = function (v) { sendResponse(v); };
   var fail = function (e) { sendResponse({ error: String(e && e.message || e) }); };
   if (!msg || !msg.type) return;

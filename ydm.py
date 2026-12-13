@@ -1,4 +1,4 @@
-"""YDM — Yaasir Download Manager v0.6
+"""YDM — Yaasir Download Manager v0.7
 
 CLI + local web UI on top of engine.py. Standard library only.
 
@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -24,7 +26,7 @@ from engine import Download, DownloadError, human, suggest_filename
 from hls import HLSDownload, hls_info, is_hls_url
 from clipboard import ClipboardMonitor, SuggestionStore
 
-VERSION = "0.6"
+VERSION = "0.7"
 
 
 def app_base_dir() -> str:
@@ -32,6 +34,162 @@ def app_base_dir() -> str:
     if getattr(sys, "frozen", False):
         return os.path.dirname(os.path.abspath(sys.executable))
     return os.getcwd()
+
+
+# --------------------------------------------------------------------------
+# First-run setup: pick a browser, install the extension with guidance.
+# Chrome/Edge/Firefox do not let apps install extensions silently, so YDM
+# opens the right page + folder and walks the user through the official
+# "Load unpacked" clicks, then detects the extension's first ping.
+# --------------------------------------------------------------------------
+
+BROWSERS = [
+    {"id": "chrome", "name": "Google Chrome", "page": "chrome://extensions",
+     "exe_names": ["chrome", "google-chrome", "google-chrome-stable"],
+     "win_paths": [r"Google\Chrome\Application\chrome.exe"],
+     "steps": ["Turn on Developer mode (toggle at the top-right)",
+               "Click Load unpacked",
+               "Select the extension folder (opened for you, path copied to your clipboard)",
+               "Done — the YDM icon appears in the toolbar"]},
+    {"id": "edge", "name": "Microsoft Edge", "page": "edge://extensions",
+     "exe_names": ["microsoft-edge", "msedge"],
+     "win_paths": [r"Microsoft\Edge\Application\msedge.exe"],
+     "steps": ["Turn on Developer mode (toggle at the bottom-left)",
+               "Click Load unpacked",
+               "Select the extension folder (opened for you, path copied to your clipboard)",
+               "Done — the YDM icon appears in the toolbar"]},
+    {"id": "brave", "name": "Brave", "page": "brave://extensions",
+     "exe_names": ["brave", "brave-browser"],
+     "win_paths": [r"BraveSoftware\Brave-Browser\Application\brave.exe"],
+     "steps": ["Turn on Developer mode (toggle at the top-right)",
+               "Click Load unpacked",
+               "Select the extension folder (opened for you, path copied to your clipboard)",
+               "Done — the YDM icon appears in the toolbar"]},
+    {"id": "opera", "name": "Opera", "page": "opera://extensions",
+     "exe_names": ["opera"],
+     "win_paths": [r"Opera\opera.exe", r"Opera GX\opera.exe"],
+     "steps": ["Turn on Developer mode (toggle at the top-right)",
+               "Click Load unpacked",
+               "Select the extension folder (opened for you, path copied to your clipboard)",
+               "Done — the YDM icon appears in the toolbar"]},
+    {"id": "firefox", "name": "Mozilla Firefox", "page": "about:debugging#/runtime/this-firefox",
+     "exe_names": ["firefox"],
+     "win_paths": [r"Mozilla Firefox\firefox.exe"],
+     "steps": ["Click Load Temporary Add-on…",
+               "Select manifest.firefox.json inside the extension folder (opened for you)",
+               "Note: Firefox removes temporary add-ons when it closes; keep the capture mode Automatic"]},
+]
+
+
+def extension_dir() -> str:
+    here = os.path.dirname(os.path.abspath(__file__))
+    for cand in (os.path.join(here, "extension"), os.path.join(app_base_dir(), "extension")):
+        if os.path.isfile(os.path.join(cand, "manifest.json")):
+            return cand
+    return os.path.join(here, "extension")
+
+
+def _win_browser_exes() -> dict:
+    found = {}
+    try:
+        import winreg
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                key = winreg.OpenKey(hive, r"SOFTWARE\Clients\StartMenuInternet")
+            except OSError:
+                continue
+            i = 0
+            while True:
+                try:
+                    name = winreg.EnumKey(key, i)
+                    i += 1
+                except OSError:
+                    break
+                try:
+                    cmd = winreg.OpenKey(key, name + r"\shell\open\command")
+                    val, _ = winreg.QueryValueEx(cmd, "")
+                    exe = val.strip().strip('"').split('"')[0]
+                    found[name.lower()] = exe
+                except OSError:
+                    pass
+    except ImportError:
+        pass
+    return found
+
+
+def detect_browsers() -> list:
+    out = []
+    win_exes = _win_browser_exes() if sys.platform.startswith("win") else {}
+    roots = [os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", ""),
+             os.environ.get("LOCALAPPDATA", "")]
+    for b in BROWSERS:
+        exe = ""
+        for name in b["exe_names"]:
+            exe = shutil.which(name) or ""
+            if exe:
+                break
+        if not exe and sys.platform.startswith("win"):
+            for reg_name, reg_exe in win_exes.items():
+                if b["id"] in reg_name.replace(" ", "") and os.path.isfile(reg_exe):
+                    exe = reg_exe
+                    break
+        if not exe and sys.platform.startswith("win"):
+            for root in roots:
+                if not root:
+                    continue
+                for rel in b["win_paths"]:
+                    cand = os.path.join(root, rel)
+                    if os.path.isfile(cand):
+                        exe = cand
+                        break
+                if exe:
+                    break
+        icons = {"chrome": "🌐", "edge": "🌊", "brave": "🦁", "opera": "🔴", "firefox": "🦊"}
+        out.append({"id": b["id"], "name": b["name"], "page": b["page"],
+                    "icon": icons.get(b["id"], "🌐"),
+                    "installed": bool(exe), "exe": exe, "steps": b["steps"]})
+    return out
+
+
+def _launch(cmd) -> bool:
+    if os.environ.get("YDM_SETUP_NO_LAUNCH"):
+        return False
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except Exception:
+        return False
+
+
+def open_folder(path: str) -> bool:
+    if sys.platform.startswith("win"):
+        return _launch(["explorer.exe", f"/select,{path}"])
+    if sys.platform == "darwin":
+        return _launch(["open", path])
+    return _launch(["xdg-open", path])
+
+
+def copy_to_clipboard(text: str) -> bool:
+    if not sys.platform.startswith("win") or os.environ.get("YDM_SETUP_NO_LAUNCH"):
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        data = text.encode("utf-16-le") + b"\x00\x00"
+        handle = kernel32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+        ptr = kernel32.GlobalLock(handle)
+        ctypes.memmove(ptr, data, len(data))
+        kernel32.GlobalUnlock(handle)
+        if not user32.OpenClipboard(None):
+            return False
+        user32.EmptyClipboard()
+        ok = bool(user32.SetClipboardData(13, handle))  # CF_UNICODETEXT
+        user32.CloseClipboard()
+        return ok
+    except Exception:
+        return False
 
 CATEGORIES = {
     "Videos": {".mp4", ".mkv", ".avi", ".mov", ".webm", ".wmv", ".flv", ".m4v"},
@@ -388,7 +546,7 @@ label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
 .segs{display:flex;gap:2px;margin-top:6px}.segs i{height:5px;flex:1;background:#30363d;border-radius:2px}
 .segs i.on{background:var(--ok)}
 </style></head><body>
-<header><h1><b>YDM</b> Your download manager</h1><span class="meta" id="dir"></span></header>
+<header><h1><b>YDM</b> Your download manager</h1><span><a href="/setup" style="color:#f0883e;font-size:13px;margin-right:14px">Extension setup</a><span class="meta" id="dir"></span></span></header>
 <main>
 <div class="card">
  <div class="row">
@@ -446,8 +604,117 @@ refresh();setInterval(refresh,1000);
 </script></body></html>"""
 
 
+SETUP_PAGE = """<!DOCTYPE html>
+<html lang="en" dir="ltr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YDM — Set up the browser extension</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--txt:#e6edf3;--mut:#8b949e;--acc:#f0883e;--ok:#3fb950}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Tahoma,sans-serif;background:var(--bg);color:var(--txt)}
+main{max-width:860px;margin:0 auto;padding:26px 18px}
+h1{font-size:24px}h1 b{color:var(--acc)}h2{font-size:16px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.bcard{border:1px solid var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer;background:#0d1117}
+.bcard:hover{border-color:var(--acc)}.bcard.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.bcard .nm{font-weight:700;margin-top:6px}.badge{font-size:11px;color:var(--ok)}
+.badge.no{color:var(--mut)}
+ol{margin:8px 0;padding-left:22px}ol li{margin:7px 0;line-height:1.45}
+button{background:var(--acc);color:#14100c;border:0;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:var(--txt);border:1px solid var(--line);font-weight:400}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.mut{color:var(--mut);font-size:13px}.path{word-break:break-all;background:#0d1117;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px}
+#status{font-size:15px;margin-top:6px}.ok{color:var(--ok)}
+</style></head><body>
+<main>
+<h1><b>YDM</b> is installed 🎉</h1>
+<p class="mut">One last step: add the YDM extension to your browser so downloads and videos flow into YDM automatically.</p>
+<div class="card">
+ <h2>1. Choose your browser</h2>
+ <div class="grid" id="browsers"></div>
+</div>
+<div class="card" id="stepsCard" style="display:none">
+ <h2>2. Install the extension</h2>
+ <p class="mut" id="opened"></p>
+ <ol id="steps"></ol>
+ <div class="path" id="folder"></div>
+ <div class="row">
+  <button class="ghost" onclick="prepare(current)">Open the extensions page again</button>
+  <button class="ghost" onclick="openFolder()">Open the extension folder</button>
+  <button class="ghost" onclick="copyPath()">Copy folder path</button>
+ </div>
+ <p class="mut">Browsers do not let apps install extensions silently — these clicks are the official way to add a local extension.</p>
+</div>
+<div class="card">
+ <h2>3. Connection</h2>
+ <div id="status">Waiting for the extension…</div>
+ <div class="row">
+  <button id="finish" onclick="finish()">Finish setup</button>
+  <button class="ghost" onclick="location.href='/'">Skip for now</button>
+ </div>
+</div>
+</main>
+<script>
+let current=null, folderPath='';
+async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});return r.json()}
+async function load(){
+ const r=await fetch('/api/setup/browsers');const d=await r.json();folderPath=d.extension_dir;
+ document.getElementById('folder').textContent=folderPath;
+ document.getElementById('browsers').innerHTML=d.browsers.map(b=>
+  '<div class="bcard" id="bc-'+b.id+'" onclick="prepare(\\''+b.id+'\\')"><div style="font-size:30px">'+b.icon+'</div><div class="nm">'+b.name+'</div><div class="badge'+(b.installed?'':' no')+'">'+(b.installed?'Detected on this PC':'Not detected')+'</div></div>').join('');
+ const first=d.browsers.find(b=>b.installed)||d.browsers[0];
+ if(first)prepare(first.id);
+ poll();
+}
+async function prepare(id){
+ current=id;
+ document.querySelectorAll('.bcard').forEach(e=>e.classList.remove('sel'));
+ const el=document.getElementById('bc-'+id);if(el)el.classList.add('sel');
+ const r=await api('/api/setup/prepare',{browser:id});
+ document.getElementById('stepsCard').style.display='block';
+ document.getElementById('opened').textContent=r.launched?('We opened '+r.name+' at its extensions page and the extension folder for you.'):('Open '+r.name+' and go to: '+r.page);
+ document.getElementById('steps').innerHTML=r.steps.map(s=>'<li>'+s+'</li>').join('');
+ folderPath=r.folder;document.getElementById('folder').textContent=folderPath;
+}
+async function openFolder(){await api('/api/setup/open-folder',{})}
+async function copyPath(){try{await navigator.clipboard.writeText(folderPath)}catch(e){} }
+async function poll(){
+ try{const r=await fetch('/api/setup/status');const d=await r.json();
+  document.getElementById('status').innerHTML=d.extension_seen?'<span class="ok">Extension connected ✓ — you are all set.</span>':'Waiting for the extension… (install it above, this page updates by itself)';
+ }catch(e){}
+ setTimeout(poll,2000);
+}
+async function finish(){await api('/api/setup/done',{});location.href='/'}
+load();
+</script></body></html>
+"""
+
+
 def make_handler(manager: Manager, store: SuggestionStore | None = None,
                  monitor: ClipboardMonitor | None = None):
+    setup_state = {"ext_seen": os.path.isfile(os.path.join(manager.base_dir, ".ydm-ext-seen"))}
+
+    def setup_done() -> bool:
+        return os.path.isfile(os.path.join(manager.base_dir, ".ydm-setup-done"))
+
+    def mark_setup_done() -> None:
+        try:
+            with open(os.path.join(manager.base_dir, ".ydm-setup-done"), "w") as fh:
+                fh.write("done")
+        except OSError:
+            pass
+
+    def mark_ext_seen(tag: str) -> None:
+        if setup_state["ext_seen"]:
+            return
+        setup_state["ext_seen"] = True
+        try:
+            with open(os.path.join(manager.base_dir, ".ydm-ext-seen"), "w") as fh:
+                fh.write(tag)
+        except OSError:
+            pass
+        mark_setup_done()
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -472,6 +739,9 @@ def make_handler(manager: Manager, store: SuggestionStore | None = None,
             self.end_headers()
 
         def do_GET(self):
+            origin = self.headers.get("Origin") or ""
+            if origin.startswith(("chrome-extension://", "moz-extension://")):
+                mark_ext_seen(origin)
             if self.path == "/":
                 body = PAGE.encode("utf-8")
                 self.send_response(200)
@@ -479,6 +749,20 @@ def make_handler(manager: Manager, store: SuggestionStore | None = None,
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+            elif self.path == "/setup":
+                body = SETUP_PAGE.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif self.path == "/api/setup/browsers":
+                self._json({"browsers": detect_browsers(),
+                            "extension_dir": extension_dir(),
+                            "platform": sys.platform})
+            elif self.path == "/api/setup/status":
+                self._json({"extension_seen": setup_state["ext_seen"],
+                            "setup_done": setup_done()})
             elif self.path == "/api/list":
                 self._json({"dir": manager.base_dir, "items": manager.list_items()})
             elif self.path == "/api/ping":
@@ -525,6 +809,32 @@ def make_handler(manager: Manager, store: SuggestionStore | None = None,
                 except Exception as exc:
                     return self._json({"error": str(exc)}, 502)
                 return self._json({"ok": True, "info": info})
+            if self.path == "/api/setup/extension-hello":
+                mark_ext_seen(str(data.get("id") or "extension"))
+                return self._json({"ok": True})
+            if self.path == "/api/setup/prepare":
+                bid = str(data.get("browser") or "chrome")
+                browsers = {b["id"]: b for b in detect_browsers()}
+                b = browsers.get(bid)
+                if not b:
+                    return self._json({"error": "unknown browser"}, 400)
+                folder = extension_dir()
+                launched = False
+                if b["exe"]:
+                    launched = _launch([b["exe"], b["page"]])
+                open_folder(folder)
+                copied = copy_to_clipboard(folder)
+                return self._json({"ok": True, "browser": bid, "name": b["name"],
+                                   "page": b["page"], "folder": folder,
+                                   "steps": b["steps"], "launched": launched,
+                                   "path_copied": copied,
+                                   "installed": b["installed"]})
+            if self.path == "/api/setup/open-folder":
+                return self._json({"ok": open_folder(extension_dir()),
+                                   "folder": extension_dir()})
+            if self.path == "/api/setup/done":
+                mark_setup_done()
+                return self._json({"ok": True})
             if self.path == "/api/settings":
                 if store is not None and "clipboard" in data:
                     store.set_enabled(bool(data["clipboard"]))
@@ -569,7 +879,9 @@ def cli_serve(args) -> int:
         print("Clipboard monitor: unavailable on this system")
     print("Ctrl+C to stop.")
     if getattr(args, "open", False):
-        threading.Timer(0.8, webbrowser.open, args=[f"http://127.0.0.1:{args.port}"]).start()
+        target = "/" if os.path.isfile(os.path.join(manager.base_dir, ".ydm-setup-done")) else "/setup"
+        threading.Timer(0.8, webbrowser.open,
+                        args=[f"http://127.0.0.1:{args.port}{target}"]).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

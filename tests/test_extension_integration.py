@@ -86,16 +86,42 @@ def main():
     tmp = tempfile.mkdtemp(prefix="ydm-ext-")
     dl_dir = os.path.join(tmp, "downloads")
     ydm_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, YDM_SETUP_NO_LAUNCH="1")
     proc = subprocess.Popen([sys.executable, "ydm.py", "serve", "--port", "8798", "--dir", dl_dir],
-                            cwd=ydm_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                            cwd=ydm_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         for _ in range(50):
             try:
                 ping = req("/api/ping"); break
             except Exception:
                 time.sleep(0.2)
-        assert ping["ok"] and ping["version"] == "0.6", ping
-        print("PASS /api/ping version 0.6")
+        assert ping["ok"] and ping["version"] == "0.7", ping
+        print("PASS /api/ping version 0.7")
+
+        # ---- first-run setup ----
+        setup_html = urllib.request.urlopen("http://127.0.0.1:8798/setup").read().decode()
+        assert "Choose your browser" in setup_html and "Extension connected" in setup_html
+        print("PASS /setup page renders")
+        browsers = req("/api/setup/browsers")
+        ids = [b["id"] for b in browsers["browsers"]]
+        assert ids == ["chrome", "edge", "brave", "opera", "firefox"], ids
+        assert browsers["extension_dir"].endswith("extension"), browsers
+        assert os.path.isfile(os.path.join(browsers["extension_dir"], "manifest.json"))
+        print("PASS /api/setup/browsers lists 5 browsers + real extension dir")
+        prep = req("/api/setup/prepare", {"browser": "chrome"})
+        assert prep["ok"] and prep["page"] == "chrome://extensions", prep
+        assert any("Load unpacked" in s for s in prep["steps"]), prep
+        assert prep["launched"] is False  # YDM_SETUP_NO_LAUNCH in tests
+        print("PASS /api/setup/prepare returns guided steps (launch suppressed in test)")
+        status = req("/api/setup/status")
+        assert status["extension_seen"] is False and status["setup_done"] is False, status
+        # simulate the extension's first ping (extension Origin header)
+        r = urllib.request.Request("http://127.0.0.1:8798/api/ping",
+                                   headers={"Origin": "chrome-extension://testid"})
+        json.load(urllib.request.urlopen(r))
+        status = req("/api/setup/status")
+        assert status["extension_seen"] is True and status["setup_done"] is True, status
+        print("PASS extension ping flips setup status to connected + done")
 
         # without cookie/referer -> gated server refuses -> error status
         bad = req("/api/add", {"url": url, "connections": 4})["item"]
