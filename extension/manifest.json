@@ -36,7 +36,7 @@
     "alarms",
     "webRequest"
   ],
-  "version": "0.6.0",
+  "version": "0.7.0",
   "content_scripts": [
     {
       "matches": [
@@ -48,5 +48,6 @@
       ],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "homepage_url": "https://github.com/mesbahimohammedyassirsolicode-star/Yum-download-manager"
 }
