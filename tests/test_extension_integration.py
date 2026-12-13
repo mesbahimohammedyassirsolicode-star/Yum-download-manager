@@ -95,7 +95,7 @@ def main():
                 ping = req("/api/ping"); break
             except Exception:
                 time.sleep(0.2)
-        assert ping["ok"] and ping["version"] == "0.8", ping
+        assert ping["ok"] and ping["version"] == "0.9", ping
         print("PASS /api/ping version 0.8")
 
         # ---- first-run setup ----

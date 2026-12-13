@@ -26,7 +26,7 @@ from engine import Download, DownloadError, human, suggest_filename
 from hls import HLSDownload, hls_info, is_hls_url
 from clipboard import ClipboardMonitor, SuggestionStore
 
-VERSION = "0.8"
+VERSION = "0.9"
 
 
 def app_base_dir() -> str:
@@ -592,6 +592,7 @@ PAGE = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YDM_ Command Center</title>
+<meta name="description" content="YDM — your download manager: fast segmented downloads with resume, browser extension and HLS video downloading">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23050807'/><text x='50' y='72' font-size='62' text-anchor='middle' fill='%2339ff88' font-family='monospace' font-weight='bold'>Y</text></svg>">
 <style>
 :root{--bg:#050807;--panel:#070d08;--panel2:#081009;--line:#1d5c33;--line2:#12351f;--txt:#c9f5d6;--mut:#5f8a6c;--dim:#41634c;--grn:#39ff88;--amb:#ffb02e;--red:#ff5c5c}
@@ -1175,6 +1176,12 @@ def cli_serve(args) -> int:
     return 0
 
 
+def cli_gui(args) -> int:
+    import ydm_gui
+    base = args.dir or os.path.join(os.path.expanduser("~"), "Downloads", "YDM")
+    return ydm_gui.main(base)
+
+
 def main() -> int:
     p = argparse.ArgumentParser(prog="ydm", description="YDM — Yaasir Download Manager")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1195,9 +1202,16 @@ def main() -> int:
     s.add_argument("--no-clipboard", action="store_true", help="start with clipboard monitor off")
     s.add_argument("--open", action="store_true", help="open the web UI in the browser")
     s.set_defaults(fn=cli_serve)
+    g = sub.add_parser("gui", help="open the YDM desktop app window")
+    g.add_argument("--dir", default="", help="downloads folder (default: ~/Downloads/YDM)")
+    g.set_defaults(fn=cli_gui)
     argv = sys.argv[1:]
-    if not argv:  # double-clicked .exe: serve and open the UI
-        argv = ["serve", "--open"]
+    if not argv:  # double-clicked .exe: open the desktop app (fallback: web UI)
+        try:
+            import tkinter  # noqa: F401
+            argv = ["gui"]
+        except Exception:
+            argv = ["serve", "--open"]
     args = p.parse_args(argv)
     return args.fn(args)
 
