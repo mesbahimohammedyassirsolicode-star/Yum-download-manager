@@ -1,10 +1,11 @@
-"""YDM — Yaasir Download Manager v0.5
+"""YDM — Yaasir Download Manager v0.6
 
 CLI + local web UI on top of engine.py. Standard library only.
 
 Usage:
   python ydm.py download <url> [-o file] [-n 8] [--limit 500] [--sha256 HEX]
   python ydm.py serve [--port 8765] [--dir downloads]
+  python ydm.py            (no arguments: serve + open the web UI — exe double-click)
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -22,7 +24,14 @@ from engine import Download, DownloadError, human, suggest_filename
 from hls import HLSDownload, hls_info, is_hls_url
 from clipboard import ClipboardMonitor, SuggestionStore
 
-VERSION = "0.5"
+VERSION = "0.6"
+
+
+def app_base_dir() -> str:
+    """Folder YDM treats as home: next to the .exe when frozen, else the CWD."""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.getcwd()
 
 CATEGORIES = {
     "Videos": {".mp4", ".mkv", ".avi", ".mov", ".webm", ".wmv", ".flv", ".m4v"},
@@ -545,7 +554,8 @@ def make_handler(manager: Manager, store: SuggestionStore | None = None,
 
 
 def cli_serve(args) -> int:
-    manager = Manager(args.dir, max_concurrent=args.concurrent)
+    base = args.dir or os.path.join(app_base_dir(), "downloads")
+    manager = Manager(base, max_concurrent=args.concurrent)
     store = SuggestionStore(manager.base_dir)
     if args.no_clipboard:
         store.set_enabled(False)
@@ -558,6 +568,8 @@ def cli_serve(args) -> int:
     else:
         print("Clipboard monitor: unavailable on this system")
     print("Ctrl+C to stop.")
+    if getattr(args, "open", False):
+        threading.Timer(0.8, webbrowser.open, args=[f"http://127.0.0.1:{args.port}"]).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -582,11 +594,15 @@ def main() -> int:
     d.set_defaults(fn=cli_download)
     s = sub.add_parser("serve", help="start the local web UI")
     s.add_argument("--port", type=int, default=8765)
-    s.add_argument("--dir", default="downloads")
+    s.add_argument("--dir", default="", help="downloads folder (default: ./downloads next to YDM)")
     s.add_argument("--concurrent", type=int, default=2)
     s.add_argument("--no-clipboard", action="store_true", help="start with clipboard monitor off")
+    s.add_argument("--open", action="store_true", help="open the web UI in the browser")
     s.set_defaults(fn=cli_serve)
-    args = p.parse_args()
+    argv = sys.argv[1:]
+    if not argv:  # double-clicked .exe: serve and open the UI
+        argv = ["serve", "--open"]
+    args = p.parse_args(argv)
     return args.fn(args)
 
 

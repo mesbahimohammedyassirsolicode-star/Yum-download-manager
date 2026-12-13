@@ -94,8 +94,8 @@ def main():
                 ping = req("/api/ping"); break
             except Exception:
                 time.sleep(0.2)
-        assert ping["ok"] and ping["version"] == "0.5", ping
-        print("PASS /api/ping version 0.5")
+        assert ping["ok"] and ping["version"] == "0.6", ping
+        print("PASS /api/ping version 0.6")
 
         # without cookie/referer -> gated server refuses -> error status
         bad = req("/api/add", {"url": url, "connections": 4})["item"]

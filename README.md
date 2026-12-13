@@ -5,7 +5,7 @@ scratch in pure Python (standard library only — zero dependencies). Ships with
 a browser extension for Chrome/Edge/Firefox, HLS video downloading, and a
 clipboard monitor that suggests downloads when you copy a file link.
 
-![version](https://img.shields.io/badge/version-0.5-orange) ![python](https://img.shields.io/badge/python-3.10%2B-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+![version](https://img.shields.io/badge/version-0.6-orange) ![python](https://img.shields.io/badge/python-3.10%2B-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
 ## Features
 
@@ -55,7 +55,16 @@ clipboard monitor that suggests downloads when you copy a file link.
   downloadable URLs are extracted. Turn it off in the UI or with
   `--no-clipboard`.
 
-## Quick start (Windows)
+## Quick start (Windows .exe — no Python)
+
+1. Download `YDM-v0.6-windows.zip` from the repo's **Releases** (built by
+   GitHub Actions on a real Windows runner, smoke-tested before publishing).
+2. Unzip and double-click `YDM.exe` — the server starts and the web UI opens
+   in your browser. Downloads land in a `downloads` folder next to the exe.
+3. Install the extension from the zip's `extension` folder (step 4 below).
+   The exe is unsigned, so SmartScreen may warn once: "More info" → "Run anyway".
+
+## Quick start (Python)
 
 1. Install Python from python.org (tick "Add python.exe to PATH").
 2. Download or clone this repo.
@@ -117,7 +126,7 @@ Verified highlights:
 
 1. DASH (`.mpd`) downloading behind the same video button
 2. Advanced site grabber and batch downloads from a link file
-3. Native desktop build (Tauri) or a ready-made .exe without Python
+3. Native desktop build (Tauri) — the standalone Windows .exe shipped in v0.6
 
 ## License
 
