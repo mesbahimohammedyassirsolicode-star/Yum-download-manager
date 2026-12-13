@@ -95,8 +95,8 @@ def main():
                 ping = req("/api/ping"); break
             except Exception:
                 time.sleep(0.2)
-        assert ping["ok"] and ping["version"] == "0.7", ping
-        print("PASS /api/ping version 0.7")
+        assert ping["ok"] and ping["version"] == "0.8", ping
+        print("PASS /api/ping version 0.8")
 
         # ---- first-run setup ----
         setup_html = urllib.request.urlopen("http://127.0.0.1:8798/setup").read().decode()
@@ -145,6 +145,22 @@ def main():
         listed = json.dumps(req("/api/list"))
         assert "abc123" not in listed, "cookie leaked via API"
         print("PASS cookie never persisted or exposed")
+
+        # --- v0.8: stats/settings/bulk APIs ---
+        r = req("/api/settings", {"concurrent": 3, "connections": 16, "limit_kbps": 250})
+        assert r["settings"]["concurrent"] == 3 and r["settings"]["connections"] == 16, r
+        lst = req("/api/list")
+        assert lst["settings"]["concurrent"] == 3 and lst["stats"]["done"] >= 1, lst.get("stats")
+        with open(os.path.join(dl_dir, ".ydm-settings.json")) as fh:
+            assert json.load(fh)["connections"] == 16
+        r = req("/api/pause-all", {}); assert r["ok"] and r["count"] >= 0
+        r = req("/api/open-folder", {"id": good["id"]})
+        assert r["ok"] and r["path"].endswith("secret.zip"), r
+        r = req("/api/clear-done", {})
+        assert r["ok"] and r["count"] >= 1, r
+        lst = req("/api/list")
+        assert all(i["id"] != good["id"] for i in lst["items"])
+        print("PASS v0.8 APIs: settings persisted, stats, open-folder, clear-done")
         print("ALL INTEGRATION TESTS PASSED")
     finally:
         proc.terminate()

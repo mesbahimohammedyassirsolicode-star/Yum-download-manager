@@ -12,15 +12,15 @@ function renderList(items) {
   $('list').innerHTML = (items || []).slice(0, 6).map(function (it) {
     var pct = Math.round((it.progress || 0) * 100);
     var btn = '';
-    if (it.status === 'downloading') btn = '<button class="ghost" data-act="pause" data-id="' + it.id + '">Pause</button>';
-    if (['paused','error','cancelled'].indexOf(it.status) >= 0) btn = '<button class="ghost" data-act="resume" data-id="' + it.id + '">Resume</button>';
+    if (it.status === 'downloading') btn = '<button data-act="pause" data-id="' + it.id + '">[P]ause</button>';
+    if (['paused','error','cancelled'].indexOf(it.status) >= 0) btn = '<button data-act="resume" data-id="' + it.id + '">[R]esume</button>';
     return '<div class="item"><div class="name">' + it.filename + '</div>'
       + '<div class="meta">' + (stEn[it.status] || it.status)
       + (it.size ? ' · ' + human(it.downloaded) + ' / ' + human(it.size) : '')
       + (it.speed_bps ? ' · ' + human(it.speed_bps) + '/s' : '') + '</div>'
       + '<div class="bar"><i style="width:' + pct + '%"></i></div>'
-      + '<div class="row"><span class="mut">' + pct + '%</span>' + btn + '</div></div>';
-  }).join('') || '<p class="mut">No downloads yet.</p>';
+      + '<div class="row"><span class="pct">' + pct + '%</span>' + btn + '</div></div>';
+  }).join('') || '<div class="empty">No downloads yet.</div>';
   document.querySelectorAll('[data-act]').forEach(function (b) {
     b.addEventListener('click', function () {
       msg({ type: 'action', action: b.dataset.act, id: b.dataset.id }).then(refresh);
@@ -31,12 +31,15 @@ function renderList(items) {
 function refresh() {
   msg({ type: 'ping' }).then(function (r) {
     var ok = r && r.ok;
-    $('dot').className = 'dot' + (ok ? ' ok' : '');
-    $('serverMsg').textContent = ok ? '' : 'YDM server is not running — start it: python ydm.py serve';
-    if (ok) return msg({ type: 'list' }).then(function (d) { renderList(d.items); });
+    $('dot').className = ok ? 'ok' : '';
+    $('serverMsg').style.display = ok ? 'none' : 'block';
+    if (ok) return msg({ type: 'list' }).then(function (d) {
+      renderList(d.items);
+      $('speed').textContent = d.stats ? human(d.stats.total_speed_bps || 0) + '/s' : '';
+    });
   }).catch(function () {
-    $('dot').className = 'dot';
-    $('serverMsg').textContent = 'YDM server is not running — start it: python ydm.py serve';
+    $('dot').className = '';
+    $('serverMsg').style.display = 'block';
   });
 }
 
@@ -44,7 +47,7 @@ function renderGrab() {
   $('grabList').innerHTML = grabLinks.map(function (l, i) {
     return '<div class="linkrow"><input type="checkbox" class="gl" data-i="' + i + '" checked>'
       + '<span>' + l.url + '</span></div>';
-  }).join('') || '<p class="mut">No downloadable links found.</p>';
+  }).join('') || '<div class="empty">No downloadable links found.</div>';
 }
 
 let lastSuggSig = '';
@@ -58,8 +61,8 @@ function renderSuggestions(list) {
   $('suggList').innerHTML = list.map(function (sg) {
     return '<div class="item"><div class="name">' + sg.filename + (sg.kind === 'hls' ? ' (HLS)' : '') + '</div>'
       + '<div class="meta" style="word-break:break-all">' + sg.url + '</div>'
-      + '<div class="row"><button data-sugg="' + sg.id + '" data-act="accept">Download</button>'
-      + '<button data-sugg="' + sg.id + '" data-act="dismiss">Dismiss</button></div></div>';
+      + '<div class="row"><button class="primary" data-sugg="' + sg.id + '" data-act="accept">[DOWNLOAD]</button>'
+      + '<button data-sugg="' + sg.id + '" data-act="dismiss">[DISMISS]</button></div></div>';
   }).join('');
   $('suggList').querySelectorAll('[data-sugg]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -75,15 +78,14 @@ function loadSuggestions() {
 function renderStreams(streams, referer) {
   var box = $('streams');
   if (!streams || !streams.length) {
-    box.innerHTML = '<p class="mut">No stream detected on this page yet — play the video a little.</p>';
+    box.innerHTML = '<div class="empty">No stream detected on this page yet — play the video a little.</div>';
     return;
   }
   box.innerHTML = streams.map(function (s, i) {
     var name = s.url.split('/').pop().split('?')[0];
-    return '<div class="item"><div class="name">' + name + '</div>'
-      + '<div class="meta">' + (s.kind === 'hls' ? 'HLS' : s.kind === 'dash' ? 'DASH (unsupported)' : 'File') + '</div>'
+    return '<div class="item"><div class="name">' + name + '<span class="badge' + (s.kind === 'dash' ? ' dash' : '') + '">' + (s.kind === 'hls' ? 'HLS' : s.kind === 'dash' ? 'DASH' : 'FILE') + '</span></div>'
       + '<div class="row"><select id="q' + i + '"><option value="best">Best quality</option></select>'
-      + (s.kind === 'dash' ? '' : '<button data-stream="' + i + '">Download</button>') + '</div></div>';
+      + (s.kind === 'dash' ? '' : '<button class="primary" data-stream="' + i + '">[DOWNLOAD]</button>') + '</div></div>';
   }).join('');
   streams.forEach(function (s, i) {
     if (s.kind !== 'hls') return;
@@ -115,6 +117,9 @@ function loadStreams() {
 }
 
 document.addEventListener('DOMContentLoaded', function () {
+  [1,2,4,6,8,12,16,24,32].forEach(function (n) {
+    var o = document.createElement('option'); o.value = String(n); o.textContent = String(n); $('conn').appendChild(o);
+  });
   msg({ type: 'getSettings' }).then(function (s) {
     settings = s;
     $('enabled').checked = !!s.enabled;
@@ -131,12 +136,12 @@ document.addEventListener('DOMContentLoaded', function () {
   $('opts').addEventListener('click', function () { chrome.runtime.openOptionsPage(); });
   $('grabBtn').addEventListener('click', function () {
     $('grabBox').classList.remove('hidden');
-    $('grabList').innerHTML = '<p class="mut">Reading the page...</p>';
+    $('grabList').innerHTML = '<div class="empty">Reading the page...</div>';
     msg({ type: 'grab' }).then(function (r) {
       grabLinks = (r && r.links) || [];
       grabReferer = (r && r.referer) || '';
       renderGrab();
-    }).catch(function () { $('grabList').innerHTML = '<p class="mut">Could not read this page.</p>'; });
+    }).catch(function () { $('grabList').innerHTML = '<div class="empty">Could not read this page.</div>'; });
   });
   $('sendSel').addEventListener('click', function () {
     var chosen = [];

@@ -238,9 +238,19 @@ async function waitItem(pred, timeoutMs) {
     await page.goto('http://127.0.0.1:8797/');
     await page.waitForSelector('#sugg >> text=plain2.zip', { timeout: 20000 });
     console.log('PASS web UI clipboard banner appeared');
-    await page.click('#sugg button:text("Download")');
+    await page.click('#sugg button[data-sact="accept"]');
     await waitItem(i => i.filename === 'plain2.zip', 30000);
     console.log('PASS web UI accept -> download done');
+
+    // --- v0.8: Command Center UI ---
+    await page.waitForSelector('#tp', { timeout: 10000 });
+    await page.fill('#url', 'http://127.0.0.1:' + port + '/plain.zip');
+    await page.click('#addBtn');
+    await waitItem(i => i.filename === 'plain.zip' && i.status === 'done', 30000);
+    console.log('PASS Command Center: add via RUN -> done');
+    const bigSpeed = await page.locator('#bigSpeed').textContent();
+    if (!bigSpeed) throw new Error('throughput readout missing');
+    console.log('PASS Command Center: throughput graph + readout present');
 
     // --- v0.7: first-run setup page ---
     await page.goto('http://127.0.0.1:8797/setup');
