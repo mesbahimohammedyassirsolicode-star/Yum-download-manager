@@ -1,0 +1,94 @@
+name: Build YDM.exe (Windows)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build tools
+        run: pip install pyinstaller pillow
+
+      - name: Install ffmpeg (for HLS tests)
+        continue-on-error: true
+        run: choco install ffmpeg -y --no-progress
+
+      - name: Run tests
+        shell: pwsh
+        run: |
+          python tests/test_engine.py
+          python tests/test_extension_integration.py
+          python tests/test_clipboard.py
+          node tests/test_logic.js
+          node tests/test_background.js
+          if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { python tests/test_hls.py } else { Write-Host "ffmpeg missing - HLS test skipped" }
+
+      - name: Generate icons + .ico
+        shell: pwsh
+        run: |
+          python extension/make_icons.py
+          New-Item -ItemType Directory -Force build | Out-Null
+          python -c "from PIL import Image; im = Image.open('extension/icons/icon128.png'); im.save('build/icon.ico', sizes=[(16,16),(32,32),(48,48),(128,128)])"
+
+      - name: Build YDM.exe
+        run: pyinstaller --onefile --console --name YDM --icon build/icon.ico ydm.py
+
+      - name: Smoke-test the exe
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist/YDM.exe" -ArgumentList "serve","--port","8799","--dir","ci-downloads" -PassThru -WindowStyle Hidden
+          try {
+            $ok = $false
+            foreach ($i in 1..20) {
+              Start-Sleep -Seconds 1
+              try { $r = Invoke-RestMethod "http://127.0.0.1:8799/api/ping"; $ok = $true; break } catch {}
+            }
+            if (-not $ok) { throw "YDM.exe did not answer /api/ping" }
+            Write-Host "ping: $($r | ConvertTo-Json -Compress)"
+            if ($r.app -ne "YDM") { throw "unexpected app in ping" }
+            $html = (Invoke-WebRequest "http://127.0.0.1:8799/").Content
+            if ($html -notmatch "Your download manager") { throw "web UI text missing" }
+            Write-Host "smoke test OK (version $($r.version))"
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Package Windows zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Copy-Item dist/YDM.exe pkg/
+          Copy-Item -Recurse extension pkg/
+          Copy-Item README.md pkg/
+          Compress-Archive -Path pkg/* -DestinationPath YDM-v0.8-windows.zip
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.8.0
+          name: YDM v0.8.0 — Windows .exe
+          body: |
+            **YDM.exe** — standalone Windows build, no Python needed.
+
+            1. Download `YDM-v0.8-windows.zip` (exe + browser extension) or just `YDM.exe`.
+            2. Double-click `YDM.exe` — the server starts and the web UI opens in your browser.
+            3. Install the extension: `chrome://extensions` → Developer mode → Load unpacked → the `extension` folder from the zip.
+
+            Note: the exe is not code-signed, so Windows SmartScreen may warn on first run — click "More info" → "Run anyway".
+
+            Downloads go to a `downloads` folder next to the exe, sorted into categories.
+          files: |
+            dist/YDM.exe
+            YDM-v0.8-windows.zip
