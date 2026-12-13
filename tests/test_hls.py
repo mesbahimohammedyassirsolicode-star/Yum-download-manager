@@ -213,8 +213,9 @@ def gen_fmp4_hls(src, outdir):
     run(["ffmpeg", "-y", "-v", "error", "-i", src,
          "-vf", "scale=640:360", "-c:v", "libx264", "-preset", "veryfast",
          "-c:a", "aac", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", "-hls_segment_type", "fmp4",
-         "-hls_segment_filename", os.path.join(outdir, "f_%03d.m4s"),
-         os.path.join(outdir, "fmp4.m3u8")])
+         "-hls_fmp4_init_filename", "init.mp4",
+         "-hls_segment_filename", "f_%03d.m4s",
+         "fmp4.m3u8"], cwd=outdir)
 
 
 def gen_separate_audio_hls(src, outdir):
