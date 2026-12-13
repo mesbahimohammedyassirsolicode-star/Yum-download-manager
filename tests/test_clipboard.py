@@ -148,13 +148,13 @@ def test_integration():
     srv = FileSrv()
     tmp = tempfile.mkdtemp(prefix="ydm-clip-")
     clip = os.path.join(tmp, "clip.txt")
-    open(clip, "w").write("")
+    open(clip, "w", encoding="utf-8").write("")
     proc = start_ydm(tmp, clip_file=clip)
     try:
         info = req("/api/suggestions")
         assert info["clipboard"]["available"] and info["clipboard"]["backend"] == "file", info
 
-        open(clip, "w").write(f"حمّل هادا {srv.base}/a.zip من فضلك")
+        open(clip, "w", encoding="utf-8").write(f"حمّل هادا {srv.base}/a.zip من فضلك")
         sugg = wait_suggestion("a.zip")
         print("PASS clipboard URL -> suggestion appeared")
         req(f"/api/suggestions/{sugg['id']}/accept", {})
@@ -162,33 +162,33 @@ def test_integration():
         assert hashlib.sha256(open(done["dest"], "rb").read()).hexdigest() == SHA
         print("PASS accept -> download done, checksum OK")
 
-        open(clip, "w").write("https://example.com/about-us")
+        open(clip, "w", encoding="utf-8").write("https://example.com/about-us")
         time.sleep(2.0)
         assert req("/api/suggestions")["suggestions"] == []
         print("PASS plain page URL ignored")
 
-        open(clip, "w").write(f"{srv.base}/b.mp4")
+        open(clip, "w", encoding="utf-8").write(f"{srv.base}/b.mp4")
         sugg = wait_suggestion("b.mp4")
         req(f"/api/suggestions/{sugg['id']}/dismiss", {})
-        open(clip, "w").write("something else")
+        open(clip, "w", encoding="utf-8").write("something else")
         time.sleep(1.2)
-        open(clip, "w").write(f"again {srv.base}/b.mp4")
+        open(clip, "w", encoding="utf-8").write(f"again {srv.base}/b.mp4")
         time.sleep(2.0)
         assert req("/api/suggestions")["suggestions"] == []
         print("PASS dismiss remembered (same URL not re-suggested)")
 
         req("/api/settings", {"clipboard": False})
-        open(clip, "w").write(f"{srv.base}/c.zip")
+        open(clip, "w", encoding="utf-8").write(f"{srv.base}/c.zip")
         time.sleep(2.0)
         assert req("/api/suggestions")["suggestions"] == []
         req("/api/settings", {"clipboard": True})
-        open(clip, "w").write("reset")
+        open(clip, "w", encoding="utf-8").write("reset")
         time.sleep(1.2)
-        open(clip, "w").write(f"{srv.base}/c.zip")
+        open(clip, "w", encoding="utf-8").write(f"{srv.base}/c.zip")
         wait_suggestion("c.zip")
         print("PASS settings toggle off/on respected")
 
-        open(clip, "w").write(f"{srv.base}/live/master.m3u8")
+        open(clip, "w", encoding="utf-8").write(f"{srv.base}/live/master.m3u8")
         sugg = wait_suggestion("master.mp4")
         assert sugg["kind"] == "hls"
         print("PASS HLS clipboard URL -> hls suggestion with .mp4 name")
