@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+downloads/
+*.part
+*.ydm.json
+.ydm-queue.json
+.ydm-clipboard.json
+*.hls/
+node_modules/

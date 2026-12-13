@@ -1,0 +1,52 @@
+{
+  "action": {
+    "default_icon": {
+      "128": "icons/icon128.png",
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    },
+    "default_popup": "popup.html",
+    "default_title": "YDM"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "Captures browser downloads and videos (HLS) and sends them to your local YDM: fast segmented downloads with resume.",
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "icons": {
+    "128": "icons/icon128.png",
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png"
+  },
+  "manifest_version": 3,
+  "name": "YDM — Download Manager",
+  "options_page": "options.html",
+  "permissions": [
+    "downloads",
+    "contextMenus",
+    "notifications",
+    "storage",
+    "cookies",
+    "scripting",
+    "tabs",
+    "alarms",
+    "webRequest"
+  ],
+  "version": "0.5.0",
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "logic.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
