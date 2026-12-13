@@ -59,7 +59,8 @@ jobs:
             Write-Host "ping: $($r | ConvertTo-Json -Compress)"
             if ($r.app -ne "YDM") { throw "unexpected app in ping" }
             $html = (Invoke-WebRequest "http://127.0.0.1:8799/").Content
-            if ($html -notmatch "Your download manager") { throw "web UI text missing" }
+            if ($html -notmatch "COMMAND CENTER") { throw "web UI text missing" }
+            if ($r.version -ne "0.8") { throw "unexpected version $($r.version)" }
             Write-Host "smoke test OK (version $($r.version))"
           } finally {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
